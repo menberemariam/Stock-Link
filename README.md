@@ -1,6 +1,6 @@
 # Stock-Link
 
-Stock-Link is a lightweight tool for connecting and viewing stock market data.
+Stock-Link is a lightweight tool for viewing stock market data in one place. It connects market data sources and presents stock prices and quotes through a simple interface.
 
 ## Features
 

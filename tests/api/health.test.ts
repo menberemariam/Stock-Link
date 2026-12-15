@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { queryRaw } = vi.hoisted(() => ({ queryRaw: vi.fn() }))
+const { runCommandRaw } = vi.hoisted(() => ({ runCommandRaw: vi.fn() }))
 
-vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: queryRaw } }))
+vi.mock('@/lib/prisma', () => ({ prisma: { $runCommandRaw: runCommandRaw } }))
 
 import { GET } from '@/app/api/v1/health/route'
 
 describe('GET /api/v1/health', () => {
   beforeEach(() => {
-    queryRaw.mockReset()
-    queryRaw.mockResolvedValue([{ '?column?': 1 }])
+    runCommandRaw.mockReset()
+    runCommandRaw.mockResolvedValue({ ok: 1 })
   })
 
   it('returns readiness details when the database is available', async () => {
@@ -29,11 +29,12 @@ describe('GET /api/v1/health', () => {
         database: { status: 'connected', responseTime: expect.any(Number) },
       },
     })
-    expect(queryRaw).toHaveBeenCalledOnce()
+    expect(runCommandRaw).toHaveBeenCalledOnce()
+    expect(runCommandRaw).toHaveBeenCalledWith({ ping: 1 })
   })
 
   it('returns 503 without exposing database errors when the database is unavailable', async () => {
-    queryRaw.mockRejectedValueOnce(new Error('secret database credentials'))
+    runCommandRaw.mockRejectedValueOnce(new Error('secret database credentials'))
 
     const response = await GET()
     const body = await response.json()

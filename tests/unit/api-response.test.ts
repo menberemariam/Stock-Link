@@ -51,9 +51,9 @@ describe('shared API responses', () => {
     })
   })
 
-  it('maps Prisma errors without exposing their details', async () => {
+  it('maps MongoDB duplicate key errors without exposing their details', async () => {
     const response = handleApiError(
-      Object.assign(new Error('database and constraint details'), { code: 'P2002' })
+      Object.assign(new Error('database and constraint details'), { code: 11000 })
     )
     const body = await response.json()
     expect(response.status).toBe(409)

@@ -58,10 +58,10 @@ function validationDetails(error: z.ZodError): ApiErrorDetail[] {
   }))
 }
 
-function prismaErrorCode(error: unknown): string | undefined {
+function mongoErrorCode(error: unknown): number | string | undefined {
   if (!error || typeof error !== 'object') return undefined
-  const code = 'code' in error ? error.code : 'errorCode' in error ? error.errorCode : undefined
-  return typeof code === 'string' && /^P\d{4}$/.test(code) ? code : undefined
+  const code = 'code' in error ? (error as any).code : undefined
+  return code
 }
 
 export function handleApiError(error: unknown, headers?: HeadersInit) {
@@ -79,38 +79,9 @@ export function handleApiError(error: unknown, headers?: HeadersInit) {
     )
   }
 
-  switch (prismaErrorCode(error)) {
-    case 'P2002':
-      return errorResponse('A resource with these details already exists', 409, 'CONFLICT', undefined, headers)
-    case 'P2025':
-      return errorResponse('The requested resource was not found', 404, 'NOT_FOUND', undefined, headers)
-    case 'P2003':
-    case 'P2014':
-      return errorResponse(
-        'The request conflicts with related data',
-        422,
-        'VALIDATION_ERROR',
-        undefined,
-        headers
-      )
-    case 'P2024':
-      return errorResponse(
-        'A required service is temporarily unavailable',
-        503,
-        'SERVICE_UNAVAILABLE',
-        undefined,
-        headers
-      )
-    case 'P1001':
-    case 'P1002':
-    case 'P1008':
-      return errorResponse(
-        'A required service is temporarily unavailable',
-        503,
-        'SERVICE_UNAVAILABLE',
-        undefined,
-        headers
-      )
+  const code = mongoErrorCode(error)
+  if (code === 11000) {
+    return errorResponse('A resource with these details already exists', 409, 'CONFLICT', undefined, headers)
   }
 
   logger.error('Unhandled API error', {

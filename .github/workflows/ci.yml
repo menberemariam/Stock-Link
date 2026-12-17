@@ -17,7 +17,6 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npx prisma generate
       - run: npm run lint
       - run: npm run type-check
 
@@ -31,7 +30,7 @@ jobs:
         ports:
           - 27017:27017
     env:
-      DATABASE_URL: mongodb://localhost:27017/stocklink_test
+      MONGODB_URI: mongodb://localhost:27017/stocklink_test
       NEXTAUTH_SECRET: test-secret
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +39,6 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npx prisma generate
-      - run: npx prisma db push
       - run: npm test -- --run
 
   build:
@@ -55,5 +52,4 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npx prisma generate
       - run: npm run build

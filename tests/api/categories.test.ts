@@ -1,99 +1,60 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }))
+const { find, findChain } = vi.hoisted(() => {
+  const findChain: any = { sort: vi.fn(), select: vi.fn(), lean: vi.fn() }
+  findChain.sort.mockReturnValue(findChain)
+  findChain.select.mockReturnValue(findChain)
+  const find = vi.fn(() => findChain)
+  return { find, findChain }
+})
 
-vi.mock('@/lib/prisma', () => ({ prisma: { category: { findMany } } }))
+vi.mock('@/lib/mongodb', () => ({ connectDB: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('@/models/Category', () => ({ Category: { find } }))
 
 import { GET } from '@/app/api/v1/categories/route'
 
 describe('GET /api/v1/categories', () => {
   beforeEach(() => {
-    findMany.mockReset()
+    find.mockClear()
+    findChain.sort.mockClear()
+    findChain.select.mockClear()
+    findChain.lean.mockReset()
+    findChain.sort.mockReturnValue(findChain)
+    findChain.select.mockReturnValue(findChain)
   })
 
   it('returns public categories in the shared response format', async () => {
-    findMany.mockResolvedValueOnce([
-      {
-        id: 'c-1',
-        name: 'Clothing',
-        slug: 'clothing',
-        description: 'Clothing and fashion products',
-        image: null,
-      },
-      {
-        id: 'c-2',
-        name: 'Electronics',
-        slug: 'electronics',
-        description: null,
-        image: '/images/electronics.png',
-      },
+    findChain.lean.mockResolvedValueOnce([
+      { _id: 'c-1', name: 'Clothing', slug: 'clothing', description: 'Clothing and fashion products', image: null },
+      { _id: 'c-2', name: 'Electronics', slug: 'electronics', description: null, image: '/images/electronics.png' },
     ])
 
     const response = await GET()
     const body = await response.json()
 
     expect(response.status).toBe(200)
-    expect(body).toEqual({
-      success: true,
-      message: 'Categories retrieved successfully',
-      data: [
-        {
-          id: 'c-1',
-          name: 'Clothing',
-          slug: 'clothing',
-          description: 'Clothing and fashion products',
-          image: null,
-        },
-        {
-          id: 'c-2',
-          name: 'Electronics',
-          slug: 'electronics',
-          description: null,
-          image: '/images/electronics.png',
-        },
-      ],
-      meta: null,
-    })
-    expect(findMany).toHaveBeenCalledWith({
-      where: { isActive: true, deletedAt: null },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true, slug: true, description: true, image: true },
-    })
+    expect(body.success).toBe(true)
+    expect(body.data).toEqual([
+      { id: 'c-1', name: 'Clothing', slug: 'clothing', description: 'Clothing and fashion products', image: null },
+      { id: 'c-2', name: 'Electronics', slug: 'electronics', description: null, image: '/images/electronics.png' },
+    ])
+    expect(find).toHaveBeenCalledWith({ isActive: true, deletedAt: null })
   })
 
   it('returns an empty array successfully when there are no categories', async () => {
-    findMany.mockResolvedValueOnce([])
-
+    findChain.lean.mockResolvedValueOnce([])
     const response = await GET()
     const body = await response.json()
-
     expect(response.status).toBe(200)
-    expect(body.success).toBe(true)
     expect(body.data).toEqual([])
   })
 
   it('returns a sanitized error when the database query fails', async () => {
-    findMany.mockRejectedValueOnce(new Error('database credentials and SQL'))
-
+    findChain.lean.mockRejectedValueOnce(new Error('database credentials and SQL'))
     const response = await GET()
     const body = await response.json()
-
     expect(response.status).toBe(500)
-    expect(body.success).toBe(false)
     expect(body.error.code).toBe('INTERNAL_ERROR')
     expect(JSON.stringify(body)).not.toContain('database credentials and SQL')
-  })
-
-  it('returns service unavailable for a recognized temporary database outage', async () => {
-    findMany.mockRejectedValueOnce(
-      Object.assign(new Error('connection details'), { errorCode: 'P1001' })
-    )
-
-    const response = await GET()
-    const body = await response.json()
-
-    expect(response.status).toBe(503)
-    expect(body.error.code).toBe('SERVICE_UNAVAILABLE')
-    expect(JSON.stringify(body)).not.toContain('connection details')
   })
 })

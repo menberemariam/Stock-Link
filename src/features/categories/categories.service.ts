@@ -1,15 +1,18 @@
-import { prisma } from '@/lib/prisma'
+import { connectDB } from '@/lib/mongodb'
+import { Category } from '@/models/Category'
 
 export async function getPublicCategories() {
-  return prisma.category.findMany({
-    where: { isActive: true, deletedAt: null },
-    orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      description: true,
-      image: true,
-    },
-  })
+  await connectDB()
+  const categories = await Category.find({ isActive: true, deletedAt: null })
+    .sort({ name: 1, _id: 1 })
+    .select('name slug description image')
+    .lean()
+
+  return categories.map((c: any) => ({
+    id: String(c._id),
+    name: c.name,
+    slug: c.slug,
+    description: c.description ?? null,
+    image: c.image ?? null,
+  }))
 }

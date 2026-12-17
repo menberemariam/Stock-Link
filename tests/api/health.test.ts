@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { runCommandRaw } = vi.hoisted(() => ({ runCommandRaw: vi.fn() }))
+const { connectDB } = vi.hoisted(() => ({ connectDB: vi.fn() }))
 
-vi.mock('@/lib/prisma', () => ({ prisma: { $runCommandRaw: runCommandRaw } }))
+vi.mock('@/lib/mongodb', () => ({ connectDB }))
 
 import { GET } from '@/app/api/v1/health/route'
 
 describe('GET /api/v1/health', () => {
   beforeEach(() => {
-    runCommandRaw.mockReset()
-    runCommandRaw.mockResolvedValue({ ok: 1 })
+    connectDB.mockReset()
+    connectDB.mockResolvedValue(undefined)
   })
 
   it('returns readiness details when the database is available', async () => {
@@ -29,12 +29,11 @@ describe('GET /api/v1/health', () => {
         database: { status: 'connected', responseTime: expect.any(Number) },
       },
     })
-    expect(runCommandRaw).toHaveBeenCalledOnce()
-    expect(runCommandRaw).toHaveBeenCalledWith({ ping: 1 })
+    expect(connectDB).toHaveBeenCalledOnce()
   })
 
   it('returns 503 without exposing database errors when the database is unavailable', async () => {
-    runCommandRaw.mockRejectedValueOnce(new Error('secret database credentials'))
+    connectDB.mockRejectedValueOnce(new Error('secret database credentials'))
 
     const response = await GET()
     const body = await response.json()

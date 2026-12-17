@@ -1,6 +1,6 @@
 import packageJson from '../../../package.json'
 import { logger } from '@/lib/logger'
-import { prisma } from '@/lib/prisma'
+import { connectDB } from '@/lib/mongodb'
 
 const DATABASE_TIMEOUT_MS = 10_000
 
@@ -22,16 +22,14 @@ function getEnvironment(): HealthEnvironment {
 async function checkDatabase() {
   const startedAt = Date.now()
   let timeout: ReturnType<typeof setTimeout> | undefined
-
   try {
     await Promise.race([
-      prisma.$runCommandRaw({ ping: 1 }),
+      connectDB(),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Health check database timeout')), DATABASE_TIMEOUT_MS)
         timeout.unref?.()
       }),
     ])
-
     return { status: 'connected' as const, responseTime: Date.now() - startedAt }
   } catch {
     logger.warn('Health check database dependency unavailable')

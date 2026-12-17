@@ -1,65 +1,67 @@
-import type { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { connectDB } from '@/lib/mongodb'
+import { Product } from '@/models/Product'
+import { Category } from '@/models/Category'
+import { Business } from '@/models/Business'
 import type { ProductQuery } from './products.schema'
 
 export async function getProducts(query: ProductQuery) {
-  const where: Prisma.ProductWhereInput = {
+  await connectDB()
+
+  const categoryFilter: any = { isActive: true, deletedAt: null }
+  if (query.categoryId) categoryFilter._id = query.categoryId
+
+  const allowedCategories = await Category.find(categoryFilter).select('_id').lean()
+  const allowedCategoryIds = allowedCategories.map((c: any) => String(c._id))
+
+  const where: any = {
     deletedAt: null,
-    category: { is: { isActive: true, deletedAt: null } },
-    business: { is: { deletedAt: null } },
-    ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-    ...(query.search
-      ? {
-          OR: [
-            { name: { contains: query.search, mode: 'insensitive' } },
-            { description: { contains: query.search, mode: 'insensitive' } },
-            { sku: { contains: query.search, mode: 'insensitive' } },
-          ],
-        }
-      : {}),
-    ...(query.minPrice !== undefined || query.maxPrice !== undefined
-      ? {
-          price: {
-            ...(query.minPrice !== undefined ? { gte: query.minPrice } : {}),
-            ...(query.maxPrice !== undefined ? { lte: query.maxPrice } : {}),
-          },
-        }
-      : {}),
+    categoryId: { $in: allowedCategoryIds },
   }
 
-  const primaryOrder: Prisma.ProductOrderByWithRelationInput =
-    query.sortBy === 'price'
-      ? { price: query.sortOrder }
-      : query.sortBy === 'name'
-        ? { name: query.sortOrder }
-        : { createdAt: query.sortOrder }
+  // business not deleted
+  const businesses = await Business.find({ deletedAt: null }).select('_id').lean()
+  const businessIds = businesses.map((b: any) => String(b._id))
+  where.businessId = { $in: businessIds }
 
-  const [products, total] = await prisma.$transaction([
-    prisma.product.findMany({
-      where,
-      skip: (query.page - 1) * query.limit,
-      take: query.limit,
-      orderBy: [primaryOrder, { id: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        price: true,
-        images: true,
-        categoryId: true,
-        category: { select: { id: true, name: true } },
-        createdAt: true,
-      },
-    }),
-    prisma.product.count({ where }),
+  if (query.search) {
+    where.$or = [
+      { name: { $regex: query.search, $options: 'i' } },
+      { description: { $regex: query.search, $options: 'i' } },
+      { sku: { $regex: query.search, $options: 'i' } },
+    ]
+  }
+  if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+    where.price = {}
+    if (query.minPrice !== undefined) where.price.$gte = query.minPrice
+    if (query.maxPrice !== undefined) where.price.$lte = query.maxPrice
+  }
+
+  const sortField = query.sortBy === 'price' ? 'price' : query.sortBy === 'name' ? 'name' : 'createdAt'
+  const sort: any = { [sortField]: query.sortOrder === 'asc' ? 1 : -1, _id: 1 }
+
+  const [products, total] = await Promise.all([
+    Product.find(where).sort(sort).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
+    Product.countDocuments(where),
   ])
+
+  const categoriesById = new Map<string, any>()
+  const cats = await Category.find({ _id: { $in: products.map((p: any) => p.categoryId) } }).lean()
+  cats.forEach((c: any) => categoriesById.set(String(c._id), c))
 
   const totalPages = Math.ceil(total / query.limit)
   return {
-    products: products.map((product) => ({
-      ...product,
+    products: products.map((product: any) => ({
+      id: String(product._id),
+      name: product.name,
+      description: product.description ?? null,
       price: Number(product.price),
-      images: product.images,
+      images: product.images || [],
+      categoryId: String(product.categoryId),
+      category: {
+        id: String(product.categoryId),
+        name: categoriesById.get(String(product.categoryId))?.name ?? null,
+      },
+      createdAt: product.createdAt,
     })),
     pagination: {
       page: query.page,

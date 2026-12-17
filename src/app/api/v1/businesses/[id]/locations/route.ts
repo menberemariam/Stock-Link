@@ -5,7 +5,9 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { ApiError, errorResponse, handleApiError } from '@/lib/api-error'
 import { successResponse } from '@/lib/api-response'
-import { prisma } from '@/lib/prisma'
+import { connectDB } from '@/lib/mongodb'
+import { Business } from '@/models/Business'
+import { BusinessLocation } from '@/models/BusinessLocation'
 
 const objectId = /^[a-f\d]{24}$/i
 const locationSchema = z.object({
@@ -41,14 +43,12 @@ async function getBusinessAccess(request: Request, id: string) {
   if (!user) throw new ApiError('Authentication required', 401, 'UNAUTHORIZED')
   if (!objectId.test(id)) throw new ApiError('Business not found', 404, 'NOT_FOUND')
 
-  const business = await prisma.business.findFirst({
-    where: { id, deletedAt: null },
-    select: { id: true, ownerId: true },
-  })
-  if (!business) throw new ApiError('Business not found', 404, 'NOT_FOUND')
+  await connectDB()
+  const business = await Business.findById(id).lean()
+  if (!business || (business as any).deletedAt) throw new ApiError('Business not found', 404, 'NOT_FOUND')
 
   const isAdmin = user.role === 'admin'
-  const isOwner = business.ownerId === user.id
+  const isOwner = String((business as any).ownerId) === user.id
   if (!isAdmin && !isOwner) {
     throw new ApiError('You do not have access to this business', 403, 'FORBIDDEN')
   }
@@ -77,20 +77,23 @@ export async function POST(request: Request, { params }: RouteContext) {
       )
     }
 
-    const location = await prisma.businessLocation.create({
-      data: { ...parsed.data, businessId: business.id },
-      select: {
-        id: true,
-        businessId: true,
-        name: true,
-        address: true,
-        phone: true,
-        city: true,
-        country: true,
-        createdAt: true,
+    await connectDB()
+    const location = await BusinessLocation.create({ ...parsed.data, businessId: (business as any)._id ?? params.id })
+
+    return successResponse(
+      {
+        id: String(location._id),
+        businessId: String(location.businessId),
+        name: location.name,
+        address: location.address,
+        phone: location.phone,
+        city: location.city ?? null,
+        country: location.country ?? null,
+        createdAt: location.createdAt,
       },
-    })
-    return successResponse(location, 201, 'Shop location created successfully')
+      201,
+      'Shop location created successfully'
+    )
   } catch (error) {
     return handleApiError(error)
   }
@@ -99,21 +102,23 @@ export async function POST(request: Request, { params }: RouteContext) {
 export async function GET(request: Request, { params }: RouteContext) {
   try {
     const { business } = await getBusinessAccess(request, params.id)
-    const locations = await prisma.businessLocation.findMany({
-      where: { businessId: business.id },
-      select: {
-        id: true,
-        businessId: true,
-        name: true,
-        address: true,
-        phone: true,
-        city: true,
-        country: true,
-        createdAt: true,
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    })
-    return successResponse(locations, 200, 'Business locations retrieved successfully')
+    await connectDB()
+    const locations = await BusinessLocation.find({ businessId: (business as any)._id ?? params.id })
+      .sort({ createdAt: 1, _id: 1 })
+      .lean()
+
+    const mapped = locations.map((l: any) => ({
+      id: String(l._id),
+      businessId: String(l.businessId),
+      name: l.name,
+      address: l.address,
+      phone: l.phone,
+      city: l.city ?? null,
+      country: l.country ?? null,
+      createdAt: l.createdAt,
+    }))
+
+    return successResponse(mapped, 200, 'Business locations retrieved successfully')
   } catch (error) {
     return handleApiError(error)
   }

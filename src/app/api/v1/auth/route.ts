@@ -1,2 +1,0 @@
-// Auth API routes
-export {}
